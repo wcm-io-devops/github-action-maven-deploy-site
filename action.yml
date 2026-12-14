@@ -16,7 +16,7 @@ inputs:
   maven-deploy-args:
     description: Maven goals and command line parameter to deploy the build and generate the site
     required: false
-    default: -s ./.maven-settings.xml --ignore-transitive-repositories -Pcontinuous-integration -B -U clean deploy site
+    default: -s ./.maven-settings.xml --ignore-transitive-repositories -Pcontinuous-integration -B clean deploy site
   maven-site-stage-args:
     description: Maven goals and command line parameter to stage the site
     required: false
