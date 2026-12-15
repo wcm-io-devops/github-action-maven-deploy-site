@@ -58,9 +58,11 @@ runs:
       env:
         SCM_USERNAME: ${{ inputs.github-site-site-deploy-username }}
         SCM_PASSWORD: ${{ inputs.github-site-site-deploy-password }}
+        GIT_USER_EMAIL: ${{ inputs.github-site-site-deploy-email }}
+        GIT_USER_NAME: ${{ inputs.github-site-site-deploy-name }}
       run: |
-        git config --global user.email "${{ inputs.github-site-site-deploy-email }}"
-        git config --global user.name "${{ inputs.github-site-site-deploy-name }}"
+        git config --global user.email "${GIT_USER_EMAIL}"
+        git config --global user.name "${GIT_USER_NAME}"
         git config --global url."https://${SCM_USERNAME}:${SCM_PASSWORD}@github.com/".insteadOf "https://github.com/"
       shell: bash
 
@@ -85,15 +87,28 @@ runs:
         path: ~/.m2/wrapper/dists
         key: maven-wrapper-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/.mvn/wrapper/maven-wrapper.properties') }}
 
+    # Inputs are passed via environment variables to avoid template injection.
+    # xargs splits the arguments respecting quotes, without evaluating them as shell code.
     - name: Build, deploy and generate site
       env:
         SONATYPE_USERNAME: ${{ inputs.sonatype-username }}
         SONATYPE_PASSWORD: ${{ inputs.sonatype-password }}
-      run: ${{ inputs.maven-executable }} ${{ inputs.maven-deploy-args }} ${{ inputs.maven-additional-args }}
+        MAVEN_EXECUTABLE: ${{ inputs.maven-executable }}
+        BUILD_ARGS: ${{ inputs.maven-deploy-args }} ${{ inputs.maven-additional-args }}
+      run: |
+        args=()
+        while IFS= read -r arg; do args+=("$arg"); done < <(xargs -r printf '%s\n' <<< "$BUILD_ARGS")
+        "$MAVEN_EXECUTABLE" "${args[@]}"
       shell: bash
 
     - name: Stage site
-      run: ${{ inputs.maven-executable }} ${{ inputs.maven-site-stage-args }} ${{ inputs.maven-additional-args }}
+      env:
+        MAVEN_EXECUTABLE: ${{ inputs.maven-executable }}
+        BUILD_ARGS: ${{ inputs.maven-site-stage-args }} ${{ inputs.maven-additional-args }}
+      run: |
+        args=()
+        while IFS= read -r arg; do args+=("$arg"); done < <(xargs -r printf '%s\n' <<< "$BUILD_ARGS")
+        "$MAVEN_EXECUTABLE" "${args[@]}"
       shell: bash
 
     # This is to ensure that the generated JaCoCo report files are normalized and do not contain timestamps
@@ -109,7 +124,10 @@ runs:
     - name: Publish site
       env:
         CHECKIN_COMMENT: "Maven site: ${{ github.repository }}"
-      run: >
-        ${{ inputs.maven-executable }} ${{ inputs.maven-site-publish-args }} ${{ inputs.maven-additional-args }}
-        "-Dscmpublish.checkinComment=${CHECKIN_COMMENT}"
+        MAVEN_EXECUTABLE: ${{ inputs.maven-executable }}
+        BUILD_ARGS: ${{ inputs.maven-site-publish-args }} ${{ inputs.maven-additional-args }}
+      run: |
+        args=()
+        while IFS= read -r arg; do args+=("$arg"); done < <(xargs -r printf '%s\n' <<< "$BUILD_ARGS")
+        "$MAVEN_EXECUTABLE" "${args[@]}" "-Dscmpublish.checkinComment=${CHECKIN_COMMENT}"
       shell: bash
