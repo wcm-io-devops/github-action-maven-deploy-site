@@ -20,7 +20,6 @@ inputs:
     required: false
     default: |
       -s ./.maven-settings.xml
-      --ignore-transitive-repositories
       -Pcontinuous-integration
       -B
   maven-deploy-goals:
@@ -50,6 +49,15 @@ inputs:
       DEPRECATED: use maven-site-publish-goals and maven-args instead.
       If set, it replaces both maven-site-publish-goals and maven-args for the publish call (legacy behavior).
     required: false
+  maven-env-args:
+    description: >-
+      Maven command line parameters for dependency resolution, one per line. They are not passed on the
+      command line, but appended to the MAVEN_ARGS environment variable, so they also apply to nested Maven
+      invocations (e.g. integration tests with maven-invoker or archetype tests). Values must not contain spaces.
+    required: false
+    default: |
+      --ignore-transitive-repositories
+      -Daether.transport.http.retryHandler.serviceUnavailable=502,503,504
   maven-additional-args:
     description: >-
       Additional maven command line parameters, added to the defaults of maven-args instead of replacing them.
@@ -115,6 +123,23 @@ runs:
         path: ~/.m2/wrapper/dists
         key: maven-wrapper-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/.mvn/wrapper/maven-wrapper.properties') }}
 
+    # Parameters for dependency resolution are passed via MAVEN_ARGS, appended to an existing value
+    # (e.g. -ntp from setup-java), so they also apply to nested Maven invocations.
+    # On re-runs of a workflow, --update-artifacts forces re-checking artifacts that were cached as missing.
+    - name: Configure Maven arguments
+      id: maven-env
+      env:
+        MAVEN_ENV_ARGS: ${{ inputs.maven-env-args }}
+      run: |
+        args="${MAVEN_ARGS:-} $(xargs -r <<< "$MAVEN_ENV_ARGS" | tr '\n' ' ')"
+        if [[ "${GITHUB_RUN_ATTEMPT:-1}" -gt 1 ]]; then
+          args="$args --update-artifacts"
+        fi
+        args="$(xargs <<< "$args")"
+        echo "MAVEN_ARGS: $args"
+        echo "maven-args=$args" >> "$GITHUB_OUTPUT"
+      shell: bash
+
     # Inputs are passed via environment variables to avoid template injection.
     # xargs splits the arguments respecting quotes, without evaluating them as shell code.
     - name: Build, deploy and generate site
@@ -122,6 +147,7 @@ runs:
         SONATYPE_USERNAME: ${{ inputs.sonatype-username }}
         SONATYPE_PASSWORD: ${{ inputs.sonatype-password }}
         MAVEN_EXECUTABLE: ${{ inputs.maven-executable }}
+        MAVEN_ARGS: ${{ steps.maven-env.outputs.maven-args }}
         MAVEN_GOALS: ${{ inputs.maven-deploy-goals }}
         MAVEN_ARGS_INPUT: ${{ inputs.maven-args }}
         MAVEN_LEGACY_ARGS: ${{ inputs.maven-deploy-args }}
@@ -141,6 +167,7 @@ runs:
     - name: Stage site
       env:
         MAVEN_EXECUTABLE: ${{ inputs.maven-executable }}
+        MAVEN_ARGS: ${{ steps.maven-env.outputs.maven-args }}
         MAVEN_GOALS: ${{ inputs.maven-site-stage-goals }}
         MAVEN_ARGS_INPUT: ${{ inputs.maven-args }}
         MAVEN_LEGACY_ARGS: ${{ inputs.maven-site-stage-args }}
@@ -171,6 +198,7 @@ runs:
       env:
         CHECKIN_COMMENT: "Maven site: ${{ github.repository }}"
         MAVEN_EXECUTABLE: ${{ inputs.maven-executable }}
+        MAVEN_ARGS: ${{ steps.maven-env.outputs.maven-args }}
         MAVEN_GOALS: ${{ inputs.maven-site-publish-goals }}
         MAVEN_ARGS_INPUT: ${{ inputs.maven-args }}
         MAVEN_LEGACY_ARGS: ${{ inputs.maven-site-publish-args }}
